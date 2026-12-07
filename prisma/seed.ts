@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from "crypto";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
-import { PrismaClient, type Priority, type StatusCategory, type TaskType } from "@prisma/client";
+import type { Priority, StatusCategory, TaskType } from "@prisma/client";
+import { prisma } from "../src/server/db";
 import bcrypt from "bcryptjs";
-
-const prisma = new PrismaClient();
 
 const STATUSES: { name: string; category: StatusCategory; color: string }[] = [
   { name: "To Do", category: "TODO", color: "#64748b" },
