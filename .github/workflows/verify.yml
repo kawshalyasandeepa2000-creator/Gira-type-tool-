@@ -29,11 +29,6 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Resolve dependency lock
-        if: github.ref == 'refs/heads/fix/dependency-audit'
-        run: |
-          npm install --package-lock-only --ignore-scripts --no-audit
-          gzip -n -c package-lock.json | base64 -w 120 | sed 's/^/VELORA_LOCK:/'
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npx prisma validate
