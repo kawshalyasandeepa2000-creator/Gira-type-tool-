@@ -23,7 +23,7 @@ export default function RegisterPage() {
         if (!result.ok) toast.error(result.error);
         else toast.success(result.message || "Check your email for the verification link.");
       })}>
-        <div className="kicker">Velora</div>
+        <div className="kicker">Sandy Velora</div>
         <h1>Create your account</h1>
         <label className="label">Name<input className="field" {...form.register("name")} /></label>
         <label className="label">Email<input className="field" type="email" {...form.register("email")} /></label>

@@ -19,7 +19,7 @@ export default async function InvitePage({ searchParams }: { searchParams: Promi
             <h1>Invitation</h1>
             {query.error === "1" && <p>This invitation is unavailable for this account. Check the invited email or ask an administrator for a new link.</p>}
             <form action={join}><button className="btn-primary" type="submit">Accept invitation</button></form>
-            <Link href="/dashboard">Back to Velora</Link>
+            <Link href="/dashboard">Back to Sandy Velora</Link>
           </section>
         </main>
       );

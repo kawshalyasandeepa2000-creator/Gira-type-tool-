@@ -12,7 +12,7 @@ export default function OnboardingPage() {
         const result = await createWorkspace(values);
         if (result && !result.ok) toast.error(result.error);
       })}>
-        <div className="kicker">Welcome to Velora</div>
+        <div className="kicker">Welcome to Sandy Velora</div>
         <h1>Create a workspace</h1>
         <p className="muted">Projects, people, and tasks stay inside this workspace.</p>
         <input className="field" placeholder="Workspace name" {...form.register("name")} aria-label="Workspace name" />

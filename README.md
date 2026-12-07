@@ -1,6 +1,6 @@
-# Velora
+# Sandy Velora
 
-Velora uses Next.js, Prisma 7, MySQL, and private filesystem uploads.
+Sandy Velora uses Next.js, Prisma 7, MySQL, and private filesystem uploads.
 
 ## Run locally
 

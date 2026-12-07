@@ -25,7 +25,7 @@ function LoginForm() {
           }
         })}
       >
-        <div className="kicker">Velora</div>
+        <div className="kicker">Sandy Velora</div>
         <h1>Sign in</h1>
         <p className="muted">Project work, sprints, and team access in one workspace.</p>
         <label className="label">Email<input className="field" type="email" {...form.register("email")} /></label>

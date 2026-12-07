@@ -7,7 +7,7 @@ const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" 
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  title: "Velora",
+  title: "Sandy Velora",
   description: "A project workspace for tasks, sprints, and teams.",
 };
 

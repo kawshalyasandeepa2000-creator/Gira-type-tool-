@@ -2,8 +2,8 @@ import "server-only";
 import { ActionError } from "./errors";
 
 const messages = {
-  verify: { subject: "Verify your Velora email", path: "/verify" },
-  reset: { subject: "Reset your Velora password", path: "/reset" },
+  verify: { subject: "Verify your Sandy Velora email", path: "/verify" },
+  reset: { subject: "Reset your Sandy Velora password", path: "/reset" },
 };
 
 export function authMailer() {

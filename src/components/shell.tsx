@@ -103,7 +103,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
       {open && <button className="scrim" aria-label="Close menu" onClick={() => setOpen(false)} />}
       <div className={open ? "nav-wrap open" : "nav-wrap"}>
         <aside className="rail">
-          <button className="rail-logo" type="button" aria-label="Velora home" onClick={() => router.push("/dashboard")}>V</button>
+          <button className="rail-logo" type="button" aria-label="Sandy Velora home" onClick={() => router.push("/dashboard")}>SV</button>
           <button className="rail-btn" type="button" aria-label="Search" onClick={() => setPanel("search")}><Search size={18} /></button>
           {data.canCreate && <button className="rail-btn" type="button" aria-label="Create" onClick={() => setPanel("create")}><Plus size={18} /></button>}
           <div className="rail-gap" />
@@ -118,6 +118,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
           </button>
         </aside>
         <aside className="sidepanel">
+          <strong className="app-name">Sandy Velora</strong>
           <label className="label workspace-select">
             Workspace
             <select className="field" value={data.workspace.id} aria-label="Workspace" onChange={async (event) => {
@@ -180,7 +181,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
           </div>
         ))}
       </Modal>
-      <Modal open={panel === "help"} title="How Velora works" onClose={() => setPanel(null)}>
+      <Modal open={panel === "help"} title="How Sandy Velora works" onClose={() => setPanel(null)}>
         <p>Create a project, add tasks, and move them across the board. Scrum sprints live under Sprints and Backlog. Viewers can read but cannot change work — that rule is enforced on the server.</p>
         <p>Mention a teammate with @Name in a comment. Invitations return a link because this server has no outbound email.</p>
         <p>Ctrl/Cmd K opens search. Theme buttons switch light, dark, and the saved preference follows your account.</p>
