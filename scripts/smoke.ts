@@ -1,8 +1,7 @@
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../src/server/db";
 import { SignJWT } from "jose";
 import assert from "node:assert/strict";
 
-const prisma = new PrismaClient();
 const secret = new TextEncoder().encode(process.env.AUTH_SECRET);
 const baseUrl = process.env.SMOKE_BASE_URL || "http://localhost:3456";
 if (secret.length < 32) throw new Error("Set AUTH_SECRET for the disposable smoke-test database.");
