@@ -36,7 +36,7 @@ jobs:
       - run: |
           export VELORA_DEMO_PASSWORD="$(openssl rand -hex 24)"
           npm run db:seed
-      - run: npm run build
+      - run: env -u DATABASE_URL npm run build
       - run: |
           export AUTH_SECRET="$(openssl rand -hex 32)"
           npm run start -- --port 3456 > "$RUNNER_TEMP/velora.log" 2>&1 &
