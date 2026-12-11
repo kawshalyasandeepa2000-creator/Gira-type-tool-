@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["bcryptjs", "@prisma/client", "prisma"],
-  allowedDevOrigins: ["127.0.0.1"],
+  allowedDevOrigins: ["127.0.0.1", "e6nmurcitv.preview.c38.airoapp.ai"],
   async headers() {
     return [{
       source: "/:path*",
