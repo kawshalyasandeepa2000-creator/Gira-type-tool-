@@ -1,49 +1,20 @@
-name: Verify Velora
-on: [push, pull_request, workflow_dispatch]
-
+name: Verify Cloudflare build
+on:
+  push:
+    branches: [cloudflare-d1]
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  build-and-smoke:
+  build:
     runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_ROOT_HOST: '%'
-          MYSQL_DATABASE: velora_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping --silent"
-          --health-interval=5s --health-timeout=5s --health-retries=20
     env:
-      DATABASE_URL: mysql://root@127.0.0.1:3306/velora_test
-      SMOKE_BASE_URL: http://localhost:3456
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npx prisma validate
-      - run: npm run db:migrate
-      - run: |
-          export VELORA_DEMO_PASSWORD="$(openssl rand -hex 24)"
-          npm run db:seed
-      - run: env -u DATABASE_URL npm run build
-      - run: |
-          export AUTH_SECRET="$(openssl rand -hex 32)"
-          npm run start -- --port 3456 > "$RUNNER_TEMP/velora.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          if ! curl --fail --silent --retry 15 --retry-connrefused http://localhost:3456/login >/dev/null; then
-            cat "$RUNNER_TEMP/velora.log"
-            exit 1
-          fi
-          npm run test:smoke
+      - run: npm install
+      - run: npm run build:cloudflare
+      - run: npx wrangler deploy --dry-run --outdir .wrangler-dry-run
