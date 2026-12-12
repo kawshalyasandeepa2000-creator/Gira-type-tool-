@@ -77,14 +77,13 @@ export async function register(input: unknown): Promise<ActionResult> {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) throw new ActionError("An account with that email already exists.");
     const token = newToken();
-    await prisma.user.create({
-      data: {
-        name: data.name,
-        email: data.email,
-        passwordHash: await hashPassword(data.password),
-        emailTokens: { create: { tokenHash: token.hash, expiresAt: new Date(Date.now() + 86_400_000) } },
-      },
-    });
+    const db = d1();
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO User (id,name,email,passwordHash,createdAt,updatedAt) VALUES (?,?,?,?,?,?)").bind(id,data.name,data.email,await hashPassword(data.password),now,now),
+      db.prepare("INSERT INTO EmailToken (id,userId,tokenHash,expiresAt,createdAt) VALUES (?,?,?,?,?)").bind(randomUUID(),id,token.hash,new Date(Date.now()+86_400_000).toISOString(),now),
+    ]);
     await send("verify", data.email, token.raw);
     return { ok: true, message: "Check your email for the verification link." };
   } catch (error) {

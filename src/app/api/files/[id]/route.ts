@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/server/auth";
-import { prisma } from "@/server/db";
-import { fileTypes, storagePath } from "@/server/storage";
+import { d1, prisma } from "@/server/db";
+import { fileTypes } from "@/server/storage";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
@@ -50,23 +49,28 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     if (!attachment && !logo && !avatar) return notFound();
   }
 
-  const target = storagePath(file.storedName);
-  if (!target) return notFound();
-  try {
-    const bytes = await readFile(target);
-    const contentType = fileTypes.has(file.mimeType) ? file.mimeType : "application/octet-stream";
-    const disposition = contentType.startsWith("image/") ? "inline" : "attachment";
-    return new NextResponse(bytes, {
-      headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16)}`)}`,
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-      },
-    });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return notFound();
-    throw error;
+  const db = d1();
+  const count = Math.ceil(file.size / (256 * 1024));
+  const bytes = new Uint8Array(file.size);
+  let offset = 0;
+  for (let index=0; index<count; index++) {
+    const chunk = await db.prepare("SELECT data FROM StoredFileChunk WHERE fileId=? AND chunkIndex=?").bind(id,index).first<{ data: number[] | ArrayBuffer }>();
+    if (!chunk) return notFound();
+    const data = chunk.data instanceof ArrayBuffer ? new Uint8Array(chunk.data) : Uint8Array.from(chunk.data);
+    if (offset + data.length > file.size) return notFound();
+    bytes.set(data, offset);
+    offset += data.length;
   }
+  if (offset !== file.size) return notFound();
+  const contentType = fileTypes.has(file.mimeType) ? file.mimeType : "application/octet-stream";
+  const disposition = contentType.startsWith("image/") ? "inline" : "attachment";
+  return new NextResponse(bytes, {
+    headers: {
+      "Content-Type": contentType,
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16)}`)}`,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    },
+  });
 }

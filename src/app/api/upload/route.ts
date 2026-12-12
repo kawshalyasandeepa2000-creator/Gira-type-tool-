@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { getCurrentUser } from "@/server/auth";
 import { getContext, requireTask } from "@/server/context";
-import { prisma } from "@/server/db";
+import { d1 } from "@/server/db";
 import { ActionError } from "@/server/errors";
-import { fileTypes, matchesFileType, maxFileSize, storagePath } from "@/server/storage";
+import { fileTypes, matchesFileType, maxFileSize } from "@/server/storage";
 
 const maxRequestSize = maxFileSize + 64 * 1024;
 
@@ -51,19 +49,20 @@ export async function POST(request: Request) {
     return errorResponse("Choose an image.", 400);
   }
 
-  let linkFile: (tx: Prisma.TransactionClient, id: string) => Promise<unknown>;
+  const db = d1();
+  let linkFile: (id: string, now: string) => D1PreparedStatement;
   try {
     if (purpose === "avatar") {
-      linkFile = (tx, id) => tx.user.update({ where: { id: user.id }, data: { avatarUrl: `/api/files/${id}` } });
+      linkFile = (id, now) => db.prepare("UPDATE User SET avatarUrl=?, updatedAt=? WHERE id=?").bind(`/api/files/${id}`,now,user.id);
     } else if (purpose === "logo") {
       const ctx = await getContext();
       if (!ctx.admin) return errorResponse("Only admins can change the logo.", 403);
-      linkFile = (tx, id) => tx.workspace.update({ where: { id: ctx.workspace.id }, data: { logoUrl: `/api/files/${id}` } });
+      linkFile = (id, now) => db.prepare("UPDATE Workspace SET logoUrl=?, updatedAt=? WHERE id=?").bind(`/api/files/${id}`,now,ctx.workspace.id);
     } else if (purpose === "attachment") {
       const taskId = form.get("taskId");
       if (typeof taskId !== "string" || !taskId || taskId.length > 191) return errorResponse("Choose a task.", 400);
       await requireTask(taskId, true);
-      linkFile = (tx, id) => tx.attachment.create({ data: { taskId, fileId: id } });
+      linkFile = (id, now) => db.prepare("INSERT INTO Attachment (id,taskId,fileId,createdAt) VALUES (?,?,?,?)").bind(randomUUID(),taskId,id,now);
     } else {
       return errorResponse("Invalid upload purpose.", 400);
     }
@@ -74,27 +73,19 @@ export async function POST(request: Request) {
 
   const bytes = Buffer.from(await file.arrayBuffer());
   if (!matchesFileType(file.type, bytes)) return errorResponse("The file does not match its declared type.", 400);
-  const storedName = `${randomUUID()}.${extension}`;
-  const target = storagePath(storedName)!;
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, bytes, { flag: "wx", mode: 0o600 });
-  try {
-    const stored = await prisma.$transaction(async (tx) => {
-      const row = await tx.storedFile.create({
-        data: {
-          uploaderId: user.id,
-          filename: file.name.replace(/[^\w.\- ]/g, "").slice(0, 191) || "file",
-          storedName,
-          mimeType: file.type,
-          size: file.size,
-        },
-      });
-      await linkFile(tx, row.id);
-      return row;
-    });
-    return NextResponse.json({ ok: true, url: `/api/files/${stored.id}` });
-  } catch (error) {
-    await rm(target, { force: true });
-    throw error;
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  const storedName = `${id}.${extension}`;
+  const filename = file.name.replace(/[^\w.\- ]/g, "").slice(0, 191) || "file";
+  const statements = [
+    db.prepare("INSERT INTO StoredFile (id,uploaderId,filename,storedName,mimeType,size,createdAt) VALUES (?,?,?,?,?,?,?)").bind(id,user.id,filename,storedName,file.type,file.size,now),
+  ];
+  const chunkSize = 256 * 1024;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = Uint8Array.from(bytes.subarray(offset, offset + chunkSize));
+    statements.push(db.prepare("INSERT INTO StoredFileChunk (fileId,chunkIndex,data) VALUES (?,?,?)").bind(id,offset/chunkSize,chunk.buffer));
   }
+  statements.push(linkFile(id,now));
+  await db.batch(statements);
+  return NextResponse.json({ ok: true, url: `/api/files/${id}` });
 }

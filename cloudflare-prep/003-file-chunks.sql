@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS StoredFileChunk (
+  fileId TEXT COLLATE NOCASE NOT NULL,
+  chunkIndex INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (fileId,chunkIndex),
+  FOREIGN KEY (fileId) REFERENCES StoredFile(id) ON DELETE CASCADE
+);
