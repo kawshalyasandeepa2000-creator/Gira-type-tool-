@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { jwtVerify, SignJWT } from "jose";
 import bcrypt from "bcryptjs";
-import { prisma } from "./db";
+import { d1, prisma } from "./db";
 
 const SESSION = "velora_session";
 const WORKSPACE = "velora_workspace";
@@ -34,19 +34,15 @@ export async function rateLimit(key: string, limit = 8, windowMs = 10 * 60 * 100
   const now = new Date();
   const expiresAt = new Date(now.getTime() + windowMs);
   const id = hashToken(key);
-  const hits = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`
-      INSERT INTO AuthThrottle (id, hits, expiresAt) VALUES (${id}, 1, ${expiresAt})
-      ON DUPLICATE KEY UPDATE
-        hits = IF(expiresAt <= ${now}, 1, LEAST(hits + 1, ${limit + 1})),
-        expiresAt = IF(expiresAt <= ${now}, ${expiresAt}, expiresAt)
-    `;
-    return (await tx.authThrottle.findUniqueOrThrow({ where: { id } })).hits;
-  });
-  if (Math.random() < 0.01) {
-    await prisma.authThrottle.deleteMany({ where: { expiresAt: { lt: now } } });
-  }
-  return hits <= limit;
+  const db = d1();
+  const result = await db.prepare(`INSERT INTO AuthThrottle (id, hits, expiresAt)
+    VALUES (?1, 1, ?2)
+    ON CONFLICT(id) DO UPDATE SET
+      hits = CASE WHEN julianday(expiresAt) <= julianday(?3) THEN 1 ELSE min(hits + 1, ?4) END,
+      expiresAt = CASE WHEN julianday(expiresAt) <= julianday(?3) THEN excluded.expiresAt ELSE expiresAt END
+    RETURNING hits`).bind(id, expiresAt.toISOString(), now.toISOString(), limit + 1).first<{hits: number}>();
+  if (Math.random() < 0.01) await db.prepare("DELETE FROM AuthThrottle WHERE julianday(expiresAt) < julianday(?)").bind(now.toISOString()).run();
+  return result !== null && result.hits <= limit;
 }
 
 export async function createSession(userId: string, userAgent?: string | null) {

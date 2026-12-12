@@ -1,0 +1,22 @@
+{
+  "name": "sandy-velora",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sandy-velora",
+      "database_id": "d048e072-ba7d-4acf-9a64-b4a84618fd02"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

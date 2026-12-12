@@ -1,21 +1,16 @@
-import "dotenv/config";
-import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { PrismaD1 } from "@prisma/adapter-d1";
 import { PrismaClient } from "@prisma/client";
-import { databaseUrl } from "./database-url";
+import type { D1Database } from "@cloudflare/workers-types";
 
-const cache = globalThis as unknown as { prisma?: PrismaClient };
-function client() {
-  if (cache.prisma) return cache.prisma;
-  const url = databaseUrl();
-  if (!url) throw new Error("Missing MySQL runtime connection settings");
-  cache.prisma = new PrismaClient({ adapter: new PrismaMariaDb(url) });
-  return cache.prisma;
+export function d1(): D1Database {
+  const env = getCloudflareContext().env as unknown as { DB: D1Database };
+  if (!env.DB) throw new Error("Missing Cloudflare DB binding");
+  return env.DB;
 }
-
-// Next imports route modules during builds, before hosting secrets are available.
 export const prisma = new Proxy({} as PrismaClient, {
   get(_target, property) {
-    const instance = client();
+    const instance = new PrismaClient({ adapter: new PrismaD1(d1() as ConstructorParameters<typeof PrismaD1>[0]) });
     const value = Reflect.get(instance, property, instance);
     return typeof value === "function" ? value.bind(instance) : value;
   },
