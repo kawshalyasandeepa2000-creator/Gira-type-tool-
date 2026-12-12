@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import type { Project, Workspace, WorkspaceRole } from "@prisma/client";
 import { getCurrentUser, getWorkspaceId } from "./auth";
 import { prisma } from "./db";
@@ -18,7 +19,8 @@ export async function requireUser() {
   return user;
 }
 
-export async function getContext(): Promise<AppContext> {
+// React cache deduplicates authorization reads within a server render, not across users.
+export const getContext = cache(async function getContext(): Promise<AppContext> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   const memberships = await prisma.workspaceMember.findMany({
@@ -38,7 +40,7 @@ export async function getContext(): Promise<AppContext> {
   if (!membership) redirect("/onboarding");
   const admin = user.isSuperAdmin || membership.role === "OWNER" || membership.role === "ADMIN";
   return { user, workspace: membership.workspace, role: membership.role, admin };
-}
+});
 
 export async function visibleProjectIds(ctx: AppContext) {
   if (ctx.admin) {

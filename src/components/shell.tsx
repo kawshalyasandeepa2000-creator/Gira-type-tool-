@@ -135,7 +135,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
               {items.map(([href, label, Icon, color]) => {
                 const active = pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
                 return (
-                  <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}>
+                  <Link prefetch={false} key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}>
                     <span className="nav-ico" style={{ background: color }}><Icon size={14} /></span>
                     {label}
                   </Link>
@@ -156,18 +156,18 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
           <div className="spread"><strong>Notifications</strong><button className="btn-ghost" type="button" onClick={async () => { await markAllNotifications(); setUnread(0); router.refresh(); }}>Mark all read</button></div>
           {data.notifications.length === 0 && <p className="muted">You are caught up.</p>}
           {data.notifications.map((item) => (
-            <Link key={item.id} href={item.href || "/notifications"} onClick={async () => { await markNotification(item.id); setPanel(null); }}>
+            <Link prefetch={false} key={item.id} href={item.href || "/notifications"} onClick={async () => { await markNotification(item.id); setPanel(null); }}>
               <strong>{item.title}</strong>
               <div className="muted">{item.body}</div>
             </Link>
           ))}
-          <Link href="/notifications">View history</Link>
+          <Link prefetch={false} href="/notifications">View history</Link>
         </div>
       )}
       {panel === "user" && (
         <div className="menu" style={{ left: 72, bottom: 16, width: 240 }}>
           <div><strong>{data.user.name}</strong><div className="muted">{data.user.email}</div><div className="muted">{data.role}</div></div>
-          <Link href="/settings" onClick={() => setPanel(null)}>Profile and settings</Link>
+          <Link prefetch={false} href="/settings" onClick={() => setPanel(null)}>Profile and settings</Link>
           <form action={logout}><button className="btn" type="submit"><span className="row"><LogOut size={16} /> Log out</span></button></form>
         </div>
       )}
@@ -177,7 +177,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
           <div key={group}>
             <div className="kicker">{group}</div>
             {items.length === 0 && <p className="muted">No matches</p>}
-            {items.map((item) => <Link key={item.id} href={item.href} onClick={() => setPanel(null)} className="nav-link">{item.label}</Link>)}
+            {items.map((item) => <Link prefetch={false} key={item.id} href={item.href} onClick={() => setPanel(null)} className="nav-link">{item.label}</Link>)}
           </div>
         ))}
       </Modal>
