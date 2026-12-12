@@ -20,7 +20,8 @@ import {
   verifyPassword,
 } from "./auth";
 import { assertLastOwner, assertManage, getContext, requireProject, requireTask, requireUser } from "./context";
-import { prisma } from "./db";
+import { d1, prisma } from "./db";
+import { randomUUID } from "node:crypto";
 import { ActionError } from "./errors";
 import { authMailer } from "./mail";
 import type { ActionResult } from "@/lib/types";
@@ -100,14 +101,14 @@ export async function verifyEmail(input: unknown): Promise<ActionResult> {
     if (!row || row.expiresAt <= new Date() || !row.user.active || !(await verifyPassword(password, row.user.passwordHash))) {
       throw new ActionError("The verification link or password is invalid.");
     }
-    await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      if (!(await tx.emailToken.deleteMany({ where: { id: row.id, expiresAt: { gt: now } } })).count) {
-        throw new ActionError("This verification link is invalid or expired.");
-      }
-      await tx.user.update({ where: { id: row.userId }, data: { emailVerified: now } });
-      await tx.emailToken.deleteMany({ where: { userId: row.userId } });
-    });
+    const db = d1();
+    const now = new Date().toISOString();
+    const valid = "EXISTS (SELECT 1 FROM EmailToken WHERE id = ? AND userId = ? AND julianday(expiresAt) > julianday(?))";
+    const result = await db.batch([
+      db.prepare("UPDATE User SET emailVerified=?, updatedAt=? WHERE id=? AND active=1 AND " + valid).bind(now, now, row.userId, row.id, row.userId, now),
+      db.prepare("DELETE FROM EmailToken WHERE userId=? AND " + valid + " AND EXISTS (SELECT 1 FROM User WHERE id=? AND active=1)").bind(row.userId, row.id, row.userId, now, row.userId),
+    ]);
+    if (!result[0].meta.changes) throw new ActionError("This verification link is invalid or expired.");
     return { ok: true, message: "Email verified. You can sign in." };
   } catch (error) {
     return fail(error);
@@ -183,16 +184,16 @@ export async function resetPassword(input: unknown): Promise<ActionResult> {
     const row = await prisma.passwordToken.findUnique({ where: { tokenHash: hashToken(data.token) } });
     if (!row || row.expiresAt <= new Date()) throw new ActionError("This reset link is invalid or expired.");
     const passwordHash = await hashPassword(data.password);
-    await prisma.$transaction(async (tx) => {
-      const now = new Date();
-      const { count } = await tx.passwordToken.deleteMany({ where: { id: row.id, expiresAt: { gt: now } } });
-      if (!count) throw new ActionError("This reset link is invalid or expired.");
-      const user = await tx.user.findUniqueOrThrow({ where: { id: row.userId } });
-      if (!user.active) throw new ActionError("This reset link is invalid or expired.");
-      await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
-      await tx.passwordToken.deleteMany({ where: { userId: row.userId } });
-      await tx.session.deleteMany({ where: { userId: row.userId } });
-    });
+    const db = d1();
+    const now = new Date().toISOString();
+    const valid = "EXISTS (SELECT 1 FROM PasswordToken WHERE id=? AND userId=? AND julianday(expiresAt)>julianday(?)) AND EXISTS (SELECT 1 FROM User WHERE id=? AND active=1)";
+    const guard = [row.id, row.userId, now, row.userId];
+    const result = await db.batch([
+      db.prepare("UPDATE User SET passwordHash=?, updatedAt=? WHERE id=? AND " + valid).bind(passwordHash, now, row.userId, ...guard),
+      db.prepare("DELETE FROM Session WHERE userId=? AND " + valid).bind(row.userId, ...guard),
+      db.prepare("DELETE FROM PasswordToken WHERE userId=? AND " + valid).bind(row.userId, ...guard),
+    ]);
+    if (!result[0].meta.changes) throw new ActionError("This reset link is invalid or expired.");
     return { ok: true, message: "Password updated. Sign in with the new password." };
   } catch (error) {
     return fail(error);
@@ -724,31 +725,18 @@ export async function moveTask(input: unknown): Promise<ActionResult> {
     const access = await requireTask(data.taskId, true);
     const status = await prisma.workflowStatus.findFirst({ where: { id: data.statusId, projectId: access.project.id } });
     if (!status) throw new ActionError("That column is not on this project.");
-    await prisma.$transaction(async (tx) => {
-      const siblings = await tx.task.findMany({
-        where: { projectId: access.project.id, statusId: status.id, id: { not: data.taskId } },
-        orderBy: { rank: "asc" },
-      });
-      const index = data.beforeId ? siblings.findIndex((task) => task.id === data.beforeId) : siblings.length;
-      const at = index < 0 ? siblings.length : index;
-      const ordered = [...siblings];
-      ordered.splice(at, 0, access.task);
-      for (let i = 0; i < ordered.length; i++) {
-        const moved = ordered[i].id === access.task.id;
-        await tx.task.update({
-          where: { id: ordered[i].id },
-          data: {
-            rank: (i + 1) * 100,
-            ...(moved
-              ? {
-                  statusId: status.id,
-                  completedAt: status.category === "DONE" ? access.task.completedAt ?? new Date() : null,
-                }
-              : {}),
-          },
-        });
-      }
+    const siblings = await prisma.task.findMany({
+      where: { projectId: access.project.id, statusId: status.id, id: { not: data.taskId } },
+      orderBy: { rank: "asc" },
     });
+    const index = data.beforeId ? siblings.findIndex((task) => task.id === data.beforeId) : siblings.length;
+    const ordered = [...siblings];
+    ordered.splice(index < 0 ? siblings.length : index, 0, access.task);
+    const db = d1();
+    const now = new Date().toISOString();
+    await db.batch(ordered.map((task, i) => task.id === access.task.id
+      ? db.prepare("UPDATE Task SET rank=?,statusId=?,completedAt=?,updatedAt=? WHERE id=? AND projectId=?").bind((i+1)*100,status.id,status.category==="DONE"?(access.task.completedAt??new Date()).toISOString():null,now,task.id,access.project.id)
+      : db.prepare("UPDATE Task SET rank=?,updatedAt=? WHERE id=? AND projectId=? AND statusId=?").bind((i+1)*100,now,task.id,access.project.id,status.id)));
     await logActivity({
       workspaceId: access.workspace.id,
       actorId: access.user.id,
@@ -1211,18 +1199,14 @@ export async function acceptInvite(token: string): Promise<ActionResult> {
     const invite = await prisma.invitation.findUnique({ where: { tokenHash: hashToken(token) }, include: { workspace: true, invitedBy: true } });
     if (!invite || invite.status !== "PENDING" || invite.expiresAt < new Date()) throw new ActionError("This invitation is no longer valid.");
     if (user.email !== invite.email) throw new ActionError(`Sign in as ${invite.email} to accept this invitation.`);
-    await prisma.$transaction(async (tx) => {
-      const { count } = await tx.invitation.updateMany({
-        where: { id: invite.id, status: "PENDING", expiresAt: { gt: new Date() } },
-        data: { status: "ACCEPTED" },
-      });
-      if (!count) throw new ActionError("This invitation is no longer valid.");
-      await tx.workspaceMember.upsert({
-        where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId: user.id } },
-        update: {},
-        create: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
-      });
-    });
+    const db = d1();
+    const now = new Date().toISOString();
+    const valid = "id=? AND status='PENDING' AND julianday(expiresAt)>julianday(?)";
+    const result = await db.batch([
+      db.prepare("INSERT INTO WorkspaceMember (id,workspaceId,userId,role,createdAt) SELECT ?,workspaceId,?,role,? FROM Invitation WHERE "+valid+" ON CONFLICT(workspaceId,userId) DO NOTHING").bind(randomUUID(),user.id,now,invite.id,now),
+      db.prepare("UPDATE Invitation SET status='ACCEPTED' WHERE "+valid).bind(invite.id,now),
+    ]);
+    if (!result[1].meta.changes) throw new ActionError("This invitation is no longer valid.");
     await notifyUser({
       workspaceId: invite.workspaceId,
       userId: invite.invitedById,
@@ -1271,22 +1255,28 @@ export async function createUser(input: unknown): Promise<ActionResult> {
         email: emailSchema,
         password: passwordSchema,
         role: z.enum(["ADMIN", "MEMBER", "VIEWER"]),
+        administratorVerified: z.boolean().default(false),
       })
       .parse(input);
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) throw new ActionError("That email already has an account. Invite the user to join the workspace.");
-    const send = authMailer();
+    // Only an authorized workspace administrator can explicitly provision a verified account.
+    const send = data.administratorVerified ? null : authMailer();
     const token = newToken();
-    const user = await prisma.user.create({
-        data: {
-          name: data.name,
-          email: data.email,
-          passwordHash: await hashPassword(data.password),
-          memberships: { create: { workspaceId: ctx.workspace.id, role: data.role } },
-          emailTokens: { create: { tokenHash: token.hash, expiresAt: new Date(Date.now() + 86_400_000) } },
-        },
-    });
-    await send("verify", user.email, token.raw);
+    const db = d1();
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const statements = [
+      db.prepare("INSERT INTO User (id,name,email,passwordHash,emailVerified,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)").bind(id,data.name,data.email,await hashPassword(data.password),data.administratorVerified?now:null,now,now),
+      db.prepare("INSERT INTO WorkspaceMember (id,workspaceId,userId,role,createdAt) VALUES (?,?,?,?,?)").bind(randomUUID(),ctx.workspace.id,id,data.role,now),
+    ];
+    if (send) statements.push(db.prepare("INSERT INTO EmailToken (id,userId,tokenHash,expiresAt,createdAt) VALUES (?,?,?,?,?)").bind(randomUUID(),id,token.hash,new Date(Date.now()+86_400_000).toISOString(),now));
+    await db.batch(statements);
+    const user = {id,email:data.email};
+    if (send) {
+      try { await send("verify", user.email, token.raw); }
+      catch { return {ok:true,message:"User added, but verification email could not be delivered. They can retry from login."}; }
+    }
     await logActivity({
       workspaceId: ctx.workspace.id,
       actorId: ctx.user.id,

@@ -40,6 +40,7 @@ export function UsersAdmin({
             name: String(form.get("name")),
             email: String(form.get("email")),
             password: String(form.get("password")),
+            administratorVerified: form.get("administratorVerified") === "on",
             role: String(form.get("role")) as "MEMBER",
           });
           if (!result.ok) toast.error(result.error);
@@ -50,6 +51,7 @@ export function UsersAdmin({
           <input className="field" type="email" name="email" required placeholder="Email" aria-label="Email" />
           <input className="field" type="password" name="password" required placeholder="Temporary password" aria-label="Temporary password" />
           <select className="field" name="role" aria-label="Role"><option value="MEMBER">Team member</option><option value="ADMIN">Organization admin</option><option value="VIEWER">Viewer</option></select>
+          <label className="row"><input type="checkbox" name="administratorVerified" /> I have verified this user’s identity and email; allow sign-in without a verification email.</label>
           <button className="btn" type="submit">Add user</button>
         </form>
       </div>
