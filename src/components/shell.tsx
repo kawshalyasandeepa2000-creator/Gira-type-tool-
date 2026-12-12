@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Activity, Bell, CalendarRange, CircleHelp, Columns3, FolderKanban, LayoutDashboard,
   ListTodo, LogOut, Menu, Moon, Plus, Search, Settings, Sun, Timer, UserRound, Users,
@@ -60,18 +60,64 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
   const [results, setResults] = useState<Awaited<ReturnType<typeof searchWorkspace>> | null>(null);
   const [panel, setPanel] = useState<"search" | "create" | "help" | "bell" | "user" | null>(null);
   const [unread, setUnread] = useState(data.unread);
+  const [notifications, setNotifications] = useState(data.notifications);
+  const seenNotifications = useRef(new Set(data.notifications.map(item => item.id)));
+  const refreshNotifications = useRef<() => void>(() => {});
+  const notificationScope = useRef(data.user.id + ":" + data.workspace.id);
   const [, start] = useTransition();
   const [projectId, setProjectId] = useState(data.projects[0]?.id ?? "");
   const project = data.projects.find((item) => item.id === projectId);
 
   useEffect(() => { document.documentElement.lang = data.user.language || "en"; }, [data.user.language]);
   useEffect(() => {
-    const timer = setInterval(async () => {
-      const response = await fetch("/api/notifications/count");
-      if (response.ok) setUnread((await response.json()).count);
-    }, 30000);
-    return () => clearInterval(timer);
-  }, []);
+    const scope = data.user.id + ":" + data.workspace.id;
+    if (notificationScope.current !== scope) {
+      notificationScope.current = scope;
+      seenNotifications.current = new Set();
+    }
+    for (const item of data.notifications) seenNotifications.current.add(item.id);
+    setNotifications(data.notifications);
+    setUnread(data.unread);
+  }, [data.user.id, data.workspace.id, data.notifications, data.unread]);
+  useEffect(() => {
+    let stopped = false;
+    let pending = false;
+    const controller = new AbortController();
+    async function poll() {
+      if (pending || stopped || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const response = await fetch("/api/notifications/count?workspace=" + encodeURIComponent(data.workspace.id), { cache: "no-store", signal: controller.signal });
+        if (!response.ok || stopped) return;
+        const next: { count: number; notifications: ShellData["notifications"] } = await response.json();
+        if (stopped) return;
+        for (const item of [...next.notifications].reverse()) {
+          if (!seenNotifications.current.has(item.id) && !item.read) {
+            const href = item.href;
+            toast(item.title, { description: item.body, id: "notification-" + item.id,
+              ...(href ? { action: { label: "Open", onClick: () => router.push(href) } } : {}) });
+          }
+          seenNotifications.current.add(item.id);
+        }
+        setUnread(next.count);
+        setNotifications(next.notifications);
+      } catch { /* retry on the next poll; don't interrupt work */ }
+      finally { pending = false; }
+    }
+    refreshNotifications.current = () => { void poll(); };
+    const timer = setInterval(poll, 30000);
+    window.addEventListener("focus", poll);
+    document.addEventListener("visibilitychange", poll);
+    void poll();
+    return () => {
+      stopped = true;
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", poll);
+      document.removeEventListener("visibilitychange", poll);
+      refreshNotifications.current = () => {};
+    };
+  }, [data.user.id, data.workspace.id, router]);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -109,7 +155,7 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
           <div className="rail-gap" />
           <button className={theme === "light" ? "rail-btn on" : "rail-btn"} type="button" aria-label="Light mode" onClick={() => applyTheme("light")}><Sun size={18} /></button>
           <button className={theme === "dark" ? "rail-btn on" : "rail-btn"} type="button" aria-label="Dark mode" onClick={() => applyTheme("dark")}><Moon size={18} /></button>
-          <button className="rail-btn" type="button" aria-label="Notifications" style={{ position: "relative" }} onClick={() => setPanel(panel === "bell" ? null : "bell")}>
+          <button className="rail-btn" type="button" aria-label="Notifications" style={{ position: "relative" }} onClick={() => { setPanel(panel === "bell" ? null : "bell"); if (panel !== "bell") refreshNotifications.current(); }}>
             <Bell size={18} />{unread > 0 && <span className="dot" />}
           </button>
           <button className="rail-btn" type="button" aria-label="Help" onClick={() => setPanel("help")}><CircleHelp size={18} /></button>
@@ -153,10 +199,10 @@ export function Shell({ data, children }: { data: ShellData; children: React.Rea
       </div>
       {panel === "bell" && (
         <div className="menu" style={{ left: 72, bottom: 88 }}>
-          <div className="spread"><strong>Notifications</strong><button className="btn-ghost" type="button" onClick={async () => { await markAllNotifications(); setUnread(0); router.refresh(); }}>Mark all read</button></div>
-          {data.notifications.length === 0 && <p className="muted">You are caught up.</p>}
-          {data.notifications.map((item) => (
-            <Link prefetch={false} key={item.id} href={item.href || "/notifications"} onClick={async () => { await markNotification(item.id); setPanel(null); }}>
+          <div className="spread"><strong>Notifications</strong><button className="btn-ghost" type="button" onClick={async () => { const result = await markAllNotifications(); if (result.ok) { setUnread(0); setNotifications(items => items.map(item => ({ ...item, read: true }))); router.refresh(); } else toast.error(result.error); }}>Mark all read</button></div>
+          {notifications.length === 0 && <p className="muted">You are caught up.</p>}
+          {notifications.map((item) => (
+            <Link prefetch={false} key={item.id} href={item.href || "/notifications"} onClick={async () => { const result = await markNotification(item.id); if (result.ok) { setNotifications(items => items.map(n => n.id === item.id ? { ...n, read: true } : n)); if (!item.read) setUnread(n => Math.max(0, n - 1)); } setPanel(null); }}>
               <strong>{item.title}</strong>
               <div className="muted">{item.body}</div>
             </Link>

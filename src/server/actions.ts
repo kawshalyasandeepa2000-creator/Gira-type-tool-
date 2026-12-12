@@ -641,7 +641,7 @@ export async function createTask(input: unknown): Promise<ActionResult> {
         actorId: access.user.id,
         kind: "assign",
         title: "Task assigned to you",
-        body: `${task.key}: ${task.title}`,
+        body: `${access.user.name} assigned ${task.key}: ${task.title} to you.`,
         href: `/tasks/${task.id}`,
       });
     }
@@ -699,7 +699,7 @@ export async function updateTask(input: unknown): Promise<ActionResult> {
         actorId: access.user.id,
         kind: "assign",
         title: "Task assigned to you",
-        body: `${access.task.key}: ${data.title ?? access.task.title}`,
+        body: `${access.user.name} assigned ${access.task.key}: ${data.title ?? access.task.title} to you.`,
         href: `/tasks/${data.id}`,
       });
     }
